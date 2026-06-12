@@ -1,0 +1,30 @@
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# MacOS
+.DS_Store
+
+# Dropbox/Penn Law specific
+.dropbox
+.dropbox.attr
+.claude/
+
+# Analytics — contains Slack user IDs + raw student question text. Never commit.
+# Pull for paper analysis goes to a gitignored location; only anonymized
+# aggregates belong in the repo / paper.
+data/analytics.json
+data/privacy_state.json
+data/admin_state.json
+*_analytics_*.csv
+paper-analytics/
+
+# Raw vendor billing exports — org/project/key IDs. Only aggregates go in the paper.
+docs/paper/cost-data/
+
+# Heron paper render build artifact (regenerate via docs/paper/render/build_pdf.py)
+docs/paper/render/heron-body.md
