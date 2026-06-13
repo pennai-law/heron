@@ -176,9 +176,9 @@ Citation titles in the **Sources:** section are derived from the Google Drive fi
 
 The bot supports multiple AI providers via LiteLLM, organized by quality tier:
 
-- **Tier 1 (Best quality)**: claude-opus-4-8, gpt-5.4, gemini-2.5-pro
+- **Tier 1 (Best quality)**: claude-opus-4-8, gpt-5.5, gemini-2.5-pro
 - **Tier 2 (Great, faster)**: claude-sonnet-4-6 *(default)*, gpt-5.4-mini
-- **Tier 3 (Good and fast)**: gemini-2.5-flash, claude-haiku-4-5, gpt-5.4-nano
+- **Tier 3 (Good and fast)**: gemini-3.5-flash, claude-haiku-4-5, gpt-5.4-nano
 
 Change models with `/yourbot model anthropic/claude-sonnet-4-6`
 

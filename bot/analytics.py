@@ -11,6 +11,14 @@ from bot.course_config import get_config
 
 DATA_DIR = Path(__file__).parent.parent / "data"
 ANALYTICS_FILE = DATA_DIR / "analytics.json"
+ARCHIVE_FILE = DATA_DIR / "analytics_archive.jsonl"
+
+# Backstop for persistent archive-write failure (e.g. full/unavailable volume).
+# Normally the live working set is capped at 1000 and the rest is archived. If
+# archiving keeps failing, the live file would grow without bound. Past this many
+# live rows with archiving STILL failing, drop the oldest unarchived rows to stay
+# bounded — logged loudly, because at that point data is being lost.
+ARCHIVE_FAIL_HARD_CAP = 5000
 
 # Topic categories loaded from course config
 _config = get_config()
@@ -19,14 +27,14 @@ CATEGORY_KEYWORDS = _config.categories
 
 def categorize_question(question: str) -> str:
     """
-    Categorize a question into an IP topic area using keyword matching.
+    Categorize a question into a course topic area using keyword matching.
 
     Args:
         question: The user's question text
 
     Returns:
-        Category name (Patent, Copyright, Trademark, Trade Secret,
-        Right of Publicity, IP Theory, or General)
+        Category name (one of the categories defined in course_config.yaml,
+        or "General")
     """
     question_lower = question.lower()
 
@@ -58,6 +66,84 @@ def _save_analytics(data: dict):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     with open(ANALYTICS_FILE, "w") as f:
         json.dump(data, f, indent=2)
+
+
+def _append_archive(entries: list) -> bool:
+    """Append evicted query entries to the append-only archive.
+
+    Returns True on success. On failure, returns False so the caller can
+    keep the entries in the live file and retry next time (no data loss).
+    """
+    if not entries:
+        return True
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with open(ARCHIVE_FILE, "a") as f:
+            for e in entries:
+                f.write(json.dumps(e) + "\n")
+        return True
+    except Exception as exc:
+        print(f"Analytics archive append failed: {exc}")
+        return False
+
+
+def load_full_history(dedupe: bool = True) -> list:
+    """Return every logged query: archived rows first, then the live window.
+
+    Reads the append-only archive line by line (tolerating a missing file and
+    skipping malformed lines), then appends the current in-file queries. Used
+    for full-history export and offline analysis — NOT for live stats.
+
+    log_query is concurrency-unsafe (unlocked read-modify-write, pre-existing),
+    so under concurrent logging the same evicted row can be appended to the
+    archive twice. Dedupe on (user_id, message_ts) — message_ts is the Slack ts
+    of the triggering question and is unique per query. Rows with a missing or
+    empty key component are always kept (never dropped), since they can't be
+    keyed safely.
+    """
+    rows = []
+    if ARCHIVE_FILE.exists():
+        with open(ARCHIVE_FILE) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+    rows.extend(_load_analytics().get("queries", []))
+
+    if not dedupe:
+        return rows
+
+    seen = set()
+    deduped = []
+    for r in rows:
+        key = (r.get("user_id"), r.get("message_ts"))
+        if None in key or "" in key:
+            deduped.append(r)  # can't key it safely (missing/empty) — never drop
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(r)
+    return deduped
+
+
+def purge_archive() -> int:
+    """Delete the analytics archive entirely; return the number of rows removed.
+
+    The explicit, deliberate deletion path for the permanent research record.
+    reset_analytics does NOT touch the archive — this is the only function that
+    does. Idempotent: returns 0 if there's no archive.
+    """
+    if not ARCHIVE_FILE.exists():
+        return 0
+    with open(ARCHIVE_FILE) as f:
+        count = sum(1 for line in f if line.strip())
+    ARCHIVE_FILE.unlink()
+    return count
 
 
 def log_query(
@@ -93,9 +179,22 @@ def log_query(
 
     data["queries"].append(entry)
 
-    # Keep only last 1000 queries to prevent file bloat
+    # Keep only the last 1000 queries live (fast working set); archive the
+    # rest to a durable append-only log before dropping them.
     if len(data["queries"]) > 1000:
-        data["queries"] = data["queries"][-1000:]
+        overflow = data["queries"][:-1000]
+        if _append_archive(overflow):
+            data["queries"] = data["queries"][-1000:]
+        elif len(data["queries"]) > ARCHIVE_FAIL_HARD_CAP:
+            # Archiving is persistently failing AND the buffer has blown past the
+            # backstop. Drop oldest to stay bounded; log loudly — this loses data.
+            dropped = len(data["queries"]) - 1000
+            print(
+                f"CRITICAL: analytics archive write failing; dropping {dropped} "
+                f"unarchived rows to stay under cap ({ARCHIVE_FAIL_HARD_CAP})"
+            )
+            data["queries"] = data["queries"][-1000:]
+        # else: archiving failed but still under cap — keep and retry next call.
 
     _save_analytics(data)
 

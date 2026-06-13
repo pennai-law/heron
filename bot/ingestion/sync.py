@@ -94,10 +94,12 @@ class DriveSync:
                 for vec_id in result.vectors:
                     if vec_id in check_map:
                         file_id, name, modified_time, doc_id = check_map[vec_id]
+                        chunk0_meta = getattr(result.vectors[vec_id], "metadata", None)
+                        indexed_time = self._resolve_indexed_time(chunk0_meta, modified_time)
                         self.state["files"][file_id] = {
                             "name": name,
                             "doc_id": doc_id,
-                            "modified_time": modified_time,
+                            "modified_time": indexed_time,
                             "chunks": -1,  # unknown, reconstructed from Pinecone
                         }
                         recovered += 1
@@ -204,6 +206,20 @@ class DriveSync:
         print(f"\nSync complete: {summary}")
         return summary
 
+    @staticmethod
+    def _resolve_indexed_time(chunk0_metadata, current_modified_time: str) -> str:
+        """Pick the modifiedTime to store in sync state for a recovered file.
+
+        Prefer the index-time value persisted in chunk metadata; fall back to
+        the current Drive modifiedTime for chunks indexed before that field
+        existed (no regression vs. legacy behavior).
+        """
+        if chunk0_metadata:
+            indexed = chunk0_metadata.get("source_modified_time")
+            if indexed:
+                return indexed
+        return current_modified_time
+
     def _generate_doc_id(self, file_id: str) -> str:
         """Generate a document ID from file ID."""
         return hashlib.md5(file_id.encode()).hexdigest()[:12]
@@ -277,6 +293,7 @@ class DriveSync:
                     class_topic=class_topic,
                     timestamp_start=chunk.get("timestamp_start"),
                     timestamp_end=chunk.get("timestamp_end"),
+                    source_modified_time=modified_time,
                 )
                 meta_dict = chunk_meta.to_dict()
                 meta_dict["text"] = chunk["text"]

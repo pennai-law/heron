@@ -47,9 +47,10 @@ class ChunkMetadata:
     doc_type: str = "casebook"
     access_level: str = "class"
     class_date: Optional[str] = None  # e.g., "2025-01-28"
-    class_topic: Optional[str] = None  # e.g., "Patent Basics"
+    class_topic: Optional[str] = None  # e.g., "Week 3: Core Concepts"
     timestamp_start: Optional[str] = None  # e.g., "00:07:00" for transcripts
     timestamp_end: Optional[str] = None  # e.g., "00:12:00" for transcripts
+    source_modified_time: Optional[str] = None  # Drive modifiedTime at index time
 
     def to_dict(self) -> dict:
         result = {
@@ -73,6 +74,8 @@ class ChunkMetadata:
             result["timestamp_start"] = self.timestamp_start
         if self.timestamp_end:
             result["timestamp_end"] = self.timestamp_end
+        if self.source_modified_time:
+            result["source_modified_time"] = self.source_modified_time
         return result
 
     def format_citation(self) -> str:

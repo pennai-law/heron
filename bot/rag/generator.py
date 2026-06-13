@@ -140,12 +140,12 @@ A student asks: {question}""",
 
         # Handle empty responses
         if not answer or not answer.strip():
-            return f"The model `{model}` returned an empty response. Try a different model with `/ipta model gpt-4.1`."
+            return f"The model `{model}` returned an empty response. Try a different model with `/heron model gpt-4.1`."
     except Exception as e:
         error_msg = str(e)
         print(f"LiteLLM error with model {model}: {error_msg}")
         # Return helpful error to user
-        return f"**Error with model `{model}`:** {error_msg}\n\n_Try `/ipta model gpt-4.1` to switch to a working model._"
+        return f"**Error with model `{model}`:** {error_msg}\n\n_Try `/heron model gpt-4.1` to switch to a working model._"
 
     # Add disclaimer for out-of-scope answers
     if outside_scope:

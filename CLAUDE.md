@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Is
 
-A RAG-powered Slack bot ("Heron") for Penn Carey Law's Introduction to Intellectual Property course. Students @mention the bot in Slack, it retrieves relevant chunks from course materials stored in Pinecone, and generates answers with page citations via LiteLLM.
+A RAG-powered Slack bot ("Heron") that serves as a virtual teaching assistant for a university course. Students @mention the bot in Slack, it retrieves relevant chunks from the course materials stored in Pinecone, and generates answers with page citations via LiteLLM. All course-specific content lives in `course_config.yaml`; the code is course-agnostic, so the same bot adapts to any course.
 
 ## Commands
 
@@ -23,7 +23,6 @@ python scripts/sync_drive.py --clear      # wipe and re-sync
 # Other utility scripts
 python scripts/setup.py                   # interactive wizard to generate course_config.yaml (for adapting to a new course)
 python scripts/setup.py --validate        # validate the current course_config.yaml
-python scripts/prepare_exam_materials.py  # merge MCQs + answer keys, strip image artifacts, copy to slackbot_knowledge/
 python scripts/ingest.py                  # alternative ingestion entry point (operates on a local directory rather than Drive)
 python scripts/schedule_thanks_message.py      # one-shot: queue an end-of-semester message via Slack chat.scheduleMessage (template; edit MESSAGE/POST_AT before reuse)
 python scripts/schedule_back_online_message.py # one-shot: same chat.scheduleMessage pattern, used for a post-exam "back online" announcement (template; edit MESSAGE/POST_AT/CHANNEL_NAME before reuse)
@@ -59,7 +58,7 @@ User @mentions bot in Slack
 
 Prompts use `{course_name}` and `{subject_area}` placeholders, filled at runtime by `CourseConfig.formatted_prompts`.
 
-The slash command name (`/ipta`) is set in `course_config.yaml:bot.slash_command` and must match the command registered in the Slack app config. Forking for a different course requires updating both.
+The slash command name (`/heron`) is set in `course_config.yaml:bot.slash_command` and must match the command registered in the Slack app config. Adapting the bot to a different course requires updating both.
 
 ### Ingestion Pipeline
 
@@ -77,14 +76,14 @@ Markdown files support YAML frontmatter (`date`, `topic`) that becomes `class_da
 
 #### Transcript Timestamps
 
-Markdown files with "transcript" in the filename (case-insensitive) are parsed as transcripts. `[HH:MM:SS]` patterns at line beginnings are used as section boundaries (analogous to `<!-- Page N -->` markers). Each chunk gets `timestamp_start`/`timestamp_end` metadata, and citations display as "Title, around the 7:00 mark" instead of page numbers. After adding or modifying transcript files, run `/ipta resync` to re-ingest with timestamp metadata.
+Markdown files with "transcript" in the filename (case-insensitive) are parsed as transcripts. `[HH:MM:SS]` patterns at line beginnings are used as section boundaries (analogous to `<!-- Page N -->` markers). Each chunk gets `timestamp_start`/`timestamp_end` metadata, and citations display as "Title, around the 7:00 mark" instead of page numbers. After adding or modifying transcript files, run `/heron resync` to re-ingest with timestamp metadata.
 
 #### Citation Formatting and Source Ordering
 
 Sources in the **Sources:** section of answers are ordered by type: readings first, slides second, transcripts last. Type is detected by filename keywords (`reading`, `slide`, `transcript`, case-insensitive).
 
 Citation formats vary by source type:
-- **Readings**: `IPNTA 2025 pp. 42-55` (title from Drive filename + page numbers)
+- **Readings**: `Course Reader 2025 pp. 42-55` (title from Drive filename + page numbers)
 - **Slides**: `Class 19 Slides, slide 5` (class number extracted from leading digits in filename, e.g., `19.2026 - Slides - ...`)
 - **Transcripts**: `Class 5 Transcript, around the 7:00 mark` (timestamps from `[HH:MM:SS]` markers in the file)
 
@@ -101,7 +100,8 @@ Chunk titles (shown in the **Sources:** section of answers) are derived from the
 ### State Files (all in `data/`)
 
 - `sync_state.json` — Tracks synced file IDs + modification times (incremental sync)
-- `analytics.json` — Query log (last 1000) + reaction feedback
+- `analytics.json` — Live query log (last 1000) + reaction feedback. Overflow past 1000 is archived, not discarded (see below)
+- `analytics_archive.jsonl` — Append-only full query history (gitignored; may contain user IDs + raw questions). Rows evicted from `analytics.json` are appended here before truncation. Read via `analytics.load_full_history()`; deleted only via `/heron archive-purge`
 - `privacy_state.json` — Users who've seen the privacy notice
 - `admin_state.json` — Current model selection (persists across restarts)
 
@@ -109,7 +109,7 @@ Chunk titles (shown in the **Sources:** section of answers) are derived from the
 
 - `@mention` in allowed channels → RAG pipeline
 - DMs → admin-only, with first-time privacy notice
-- Slash command `/ipta` → `status`, `health`, `sync`, `resync`, `model [name]`, `ingest`, `export`, `clear-privacy`, `reset-analytics`
+- Slash command `/heron` → `status`, `health`, `sync`, `resync`, `model [name]`, `ingest`, `export`, `clear-privacy`, `reset-analytics`, `archive-purge`. Note: `export` dumps the full archived history; `reset-analytics` clears only the live working set (spares the archive); `archive-purge` is the only command that deletes the archive
 - Reactions (thumbs up/down) → feedback logging
 - Background thread: auto-sync every `SYNC_INTERVAL_HOURS` (default 24) + weekly analytics report
 
@@ -140,11 +140,9 @@ Configured in `course_config.yaml` under `exam_cutoff`. When enabled and the cut
 
 ### Sync State Resilience
 
-`sync_state.json` tracks which Drive files are indexed in Pinecone. On Railway, this file is lost on redeploy. The sync now auto-rebuilds state from Pinecone when the state file is empty: it batch-fetches `{doc_id}_chunk_0` for each Drive file to detect what's already indexed. State is also saved incrementally after each file ingestion (not just at the end), so a crash mid-sync doesn't lose all progress.
+`sync_state.json` tracks which Drive files are indexed in Pinecone. If you mount a persistent volume for `data/` (e.g., a Railway volume at `/app/data`), this file survives redeploys; otherwise the sync auto-rebuilds state from Pinecone when the state file is empty: it batch-fetches `{doc_id}_chunk_0` for each Drive file to detect what's already indexed. State is saved incrementally after each file ingestion (not just at the end), so a crash mid-sync doesn't lose all progress.
 
-### Practice Exam Materials
-
-Former essay exams (2021-2025), review memos, and 20 practice MCQs are in the knowledge base. Files were prepared by `scripts/prepare_exam_materials.py` which merges MCQ questions with their answer key, strips Google Docs image artifacts (both `![][imageN]` references and base64 `[imageN]: <data:...>` definitions), and copies files to `slackbot_knowledge/` with `Exam - ` prefix naming. The system prompt includes guidance for answering practice exam questions directly with explanations.
+To keep the rebuild from masking edits, each chunk stores `source_modified_time` (the Drive `modifiedTime` at index time) in its Pinecone metadata; the rebuild reads chunk_0's value back via `DriveSync._resolve_indexed_time` instead of assuming the current Drive time, so a file edited before a state loss is correctly detected as changed. Chunks indexed before this field existed fall back to current Drive time (re-ingest them with `/heron resync` to backfill).
 
 ## Environment Variables
 
@@ -167,4 +165,4 @@ See `.env.example` for the full list with descriptions.
 
 ## Planning Documents
 
-Design documents and implementation plans live in `docs/plans/YYYY-MM-DD-<topic>.md` (e.g., `2026-03-21-model-optimization-design.md`). Plans/specs generated through the superpowers workflow land under `docs/superpowers/plans/` and `docs/superpowers/specs/` instead. Per global convention, write a plan before substantive multi-file changes; keep it after the work ships as a record of decisions. `docs/` also holds non-plan references: `DEVELOPMENT_LOG.md`, `student-guide.md`, and the model-optimization review.
+If you keep design documents and implementation plans, the convention is `docs/plans/YYYY-MM-DD-<topic>.md`. Write a plan before substantive multi-file changes and keep it after the work ships as a record of decisions.

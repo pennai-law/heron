@@ -90,9 +90,9 @@ def _build_source_map(content: str) -> List[Tuple[int, str]]:
     Build a mapping of character positions to source titles.
 
     Parses sections like:
-        ## Reading 1 — Casebook (IPNTA 2025)
+        ## Reading 1 — Reading (Course Reader 2025)
         ### Source
-        IPNTA 2025, pp. 42-72
+        Course Reader 2025, pp. 42-72
 
     Returns:
         List of (char_position, source_title) tuples, sorted by position
@@ -107,7 +107,7 @@ def _build_source_map(content: str) -> List[Tuple[int, str]]:
         source_line = match.group(1).strip()
 
         # Extract the source title (remove page numbers if present)
-        # Handle formats like "IPNTA 2025, pp. 42-72" -> "IPNTA 2025"
+        # Handle formats like "Course Reader 2025, pp. 42-72" -> "Course Reader 2025"
         source_title = re.sub(r',?\s*pp?\.?\s*[\d\-\s]+(?:\([^)]+\))?(?:;\s*[\d\-]+)?$', '', source_line).strip()
 
         # Also remove trailing parenthetical notes like "(through Note 6)"

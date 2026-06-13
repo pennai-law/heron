@@ -9,15 +9,16 @@ __pycache__/
 # MacOS
 .DS_Store
 
-# Dropbox/Penn Law specific
+# Dropbox / local tooling
 .dropbox
 .dropbox.attr
 .claude/
 
-# Analytics — contains Slack user IDs + raw student question text. Never commit.
+# Analytics — contains Slack user IDs + raw question text. Never commit.
 # Pull for paper analysis goes to a gitignored location; only anonymized
 # aggregates belong in the repo / paper.
 data/analytics.json
+data/analytics_archive.jsonl
 data/privacy_state.json
 data/admin_state.json
 *_analytics_*.csv

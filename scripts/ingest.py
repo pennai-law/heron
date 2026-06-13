@@ -6,8 +6,8 @@ Usage:
     python scripts/ingest.py <path> [--title "Document Title"] [--type casebook|supplement|admin]
 
 Examples:
-    python scripts/ingest.py docs/ipnta_ch1.pdf --title "IPNTA Chapter 1"
-    python scripts/ingest.py docs/copyright_basics.md --title "Copyright Basics"
+    python scripts/ingest.py docs/reader_ch1.pdf --title "Course Reader Chapter 1"
+    python scripts/ingest.py docs/week1_overview.md --title "Week 1 Overview"
     python scripts/ingest.py docs/ --type supplement
 """
 

@@ -474,8 +474,8 @@ def handle_reaction(event, logger):
 
 SUPPORTED_FILE_TYPES = {".pdf", ".docx", ".doc", ".md", ".txt"}
 UNSUPPORTED_WITH_MESSAGE = {
-    ".gdoc": "Google Doc shortcuts can't be ingested directly. Either export as PDF/DOCX first, or add the Google Doc to the Drive folder and run `/ipta sync`.",
-    ".gsheet": "Google Sheet shortcuts can't be ingested directly. Add the Google Sheet to the Drive folder and run `/ipta sync`.",
+    ".gdoc": "Google Doc shortcuts can't be ingested directly. Either export as PDF/DOCX first, or add the Google Doc to the Drive folder and run `/heron sync`.",
+    ".gsheet": "Google Sheet shortcuts can't be ingested directly. Add the Google Sheet to the Drive folder and run `/heron sync`.",
 }
 
 
@@ -557,7 +557,7 @@ def ingest_file_from_slack(file_id: str, respond, client) -> bool:
 
 
 # =============================================================================
-# Slash Commands (/ipta)
+# Slash Commands (/heron)
 # =============================================================================
 
 
@@ -566,9 +566,9 @@ def is_admin(user_id: str) -> bool:
     return user_id in ADMIN_USERS
 
 
-@app.command("/ipta")
-def handle_ipta_command(ack, command, respond):
-    """Handle /ipta slash commands."""
+@app.command("/heron")
+def handle_heron_command(ack, command, respond):
+    """Handle /heron slash commands."""
     ack()  # Acknowledge immediately
 
     user_id = command.get("user_id", "")
@@ -599,6 +599,8 @@ def handle_ipta_command(ack, command, respond):
         _handle_ingest(command, respond, app.client)
     elif subcommand == "reset-analytics":
         _handle_reset_analytics(respond)
+    elif subcommand == "archive-purge":
+        _handle_archive_purge(respond)
     elif subcommand == "export":
         _handle_export(command, respond, app.client)
     else:
@@ -606,19 +608,20 @@ def handle_ipta_command(ack, command, respond):
 
 
 def _handle_help(respond):
-    """Show help for /ipta commands."""
+    """Show help for /heron commands."""
     current_model = _admin_state.get("model", DEFAULT_MODEL)
     help_text = f"""*{_course_config.ui.commands_title}*
 
-`/ipta status` - Show bot status and stats
-`/ipta health` - Check all external dependencies (admin only)
-`/ipta model [name]` - Show or change LLM model (admin only)
-`/ipta sync` - Trigger Google Drive sync (admin only)
-`/ipta resync` - Clear all embeddings and re-sync from scratch (admin only)
-`/ipta ingest` - Ingest a file from this thread/channel (admin only)
-`/ipta export` - Export analytics as CSV (admin only)
-`/ipta clear-privacy` - Reset privacy notice tracking (admin only)
-`/ipta reset-analytics` - Clear all analytics data (admin only)
+`/heron status` - Show bot status and stats
+`/heron health` - Check all external dependencies (admin only)
+`/heron model [name]` - Show or change LLM model (admin only)
+`/heron sync` - Trigger Google Drive sync (admin only)
+`/heron resync` - Clear all embeddings and re-sync from scratch (admin only)
+`/heron ingest` - Ingest a file from this thread/channel (admin only)
+`/heron export` - Export analytics as CSV (admin only)
+`/heron clear-privacy` - Reset privacy notice tracking (admin only)
+`/heron reset-analytics` - Clear all analytics data (admin only)
+`/heron archive-purge` - Permanently delete the archived query log (admin only)
 
 _Current model: {current_model}_"""
     respond(help_text)
@@ -942,7 +945,7 @@ def _handle_model(args: str, respond):
 
         respond(f"""*Current model:* `{current_model}`
 {models_text}
-To change: `/ipta model <model-name>`
+To change: `/heron model <model-name>`
 
 _Anthropic models require ANTHROPIC_API_KEY, Gemini models require GEMINI_API_KEY_""")
         return
@@ -988,15 +991,25 @@ def _handle_reset_analytics(respond):
     )
 
 
+def _handle_archive_purge(respond):
+    """Permanently delete the analytics archive (admin only)."""
+    from bot.analytics import purge_archive
+
+    removed = purge_archive()
+    respond(
+        f"🗑️ Analytics archive purged — {removed} archived row(s) deleted.\n"
+        f"_The live working set (last 1000) is untouched._"
+    )
+
+
 def _handle_export(command: dict, respond, client):
     """Export analytics as CSV file."""
-    from bot.analytics import _load_analytics
+    from bot.analytics import load_full_history
 
     respond("📊 Generating analytics export...")
 
     try:
-        data = _load_analytics()
-        queries = data.get("queries", [])
+        queries = load_full_history()
 
         if not queries:
             respond("No analytics data to export.")
@@ -1016,7 +1029,7 @@ def _handle_export(command: dict, respond, client):
 
         # Upload to Slack
         channel_id = command.get("channel_id", "")
-        filename = f"ipta_analytics_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        filename = f"heron_analytics_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
 
         client.files_upload_v2(
             channel=channel_id,
